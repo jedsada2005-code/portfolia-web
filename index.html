@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5fb">
+  <meta name="description" content="พอร์ตหุ้นส่วนตัว บันทึกไม้ซื้อและติดตามมูลค่าการลงทุน">
+  <title>Portfolia — ติดตามพอร์ตหุ้น</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./model.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><i class="brand-mark" aria-hidden="true"><b></b><b></b><b></b></i><span>Portfolia<small>พอร์ตลงทุนส่วนตัว</small></span></div>
+      <nav aria-label="เมนูหลัก">
+        <button class="nav-button" type="button" data-view="overview" aria-current="page"><span class="icon" data-icon="grid" aria-hidden="true"></span> ภาพรวมพอร์ต</button>
+        <button class="nav-button" type="button" data-view="trades"><span class="icon" data-icon="history" aria-hidden="true"></span> ประวัติการซื้อ</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <button type="button" class="nav-button" data-action="settings"><span class="icon" data-icon="settings" aria-hidden="true"></span> ตั้งค่าพอร์ต</button>
+        <div class="profile"><span class="avatar" aria-hidden="true">P</span><div><strong>Portfolia</strong><small>พอร์ตส่วนตัว</small></div></div>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="topbar">
+        <div class="heading"><p class="broker"><span></span> พอร์ตหุ้นสหรัฐ <span class="broker-divider">/</span> Dime!</p><h1 id="page-title">พอร์ตหุ้นของฉัน</h1></div>
+        <div class="action-bar">
+          <button type="button" class="button secondary" data-action="import"><span class="icon" data-icon="upload" aria-hidden="true"></span> นำเข้าพอร์ต</button>
+          <button type="button" class="button primary" data-action="buy"><span class="icon" data-icon="plus" aria-hidden="true"></span> เพิ่มไม้ซื้อ</button>
+        </div>
+      </header>
+      <div id="overview-view">
+        <div class="overview-grid">
+          <section class="hero" aria-labelledby="total-label">
+            <div class="orbit" aria-hidden="true"></div>
+            <div class="hero-heading">
+              <div><p id="total-label">มูลค่าพอร์ตทั้งหมด</p><p class="total"><span id="total-value"></span> <small>THB</small></p></div>
+              <button id="toggle-values" type="button" class="hero-icon" aria-label="ซ่อนมูลค่า" aria-pressed="false"><span class="icon" data-icon="eye" aria-hidden="true"></span></button>
+            </div>
+            <div class="hero-metrics">
+              <div><span>กำไร / ขาดทุนคงค้าง</span><strong id="total-profit"></strong><small id="total-rate"></small></div>
+              <div><span>ต้นทุนรวม</span><strong id="total-cost"></strong><small>THB</small></div>
+            </div>
+            <div class="hero-footer"><span><i aria-hidden="true"></i> <span id="valuation-status"></span></span><span id="daily-change"></span></div>
+          </section>
+          <section class="card allocation" aria-labelledby="allocation-title">
+            <div class="card-heading"><div><h2 id="allocation-title">สัดส่วนพอร์ต</h2><p>ตามมูลค่าที่ถืออยู่</p></div><span class="section-icon" aria-hidden="true"><span class="icon" data-icon="pie"></span></span></div>
+            <div class="allocation-content">
+              <div id="ring" class="ring" role="img"><div class="ring-center" aria-hidden="true"><strong id="ring-count"></strong><span>สินทรัพย์</span></div></div>
+              <ul id="legend" class="legend"></ul>
+            </div>
+            <button type="button" class="fx-button" data-action="settings"><span class="icon" data-icon="exchange" aria-hidden="true"></span><span id="fx-label"></span><span class="icon" data-icon="chevron" aria-hidden="true"></span></button>
+          </section>
+        </div>
+        <section class="card holdings" aria-labelledby="holdings-title">
+          <div class="card-heading table-heading"><div><h2 id="holdings-title">สินทรัพย์ที่ถืออยู่</h2><p id="holdings-count"></p></div>
+            <div class="filters">
+              <label class="search"><span class="icon" data-icon="search" aria-hidden="true"></span><input id="ticker-search" type="search" aria-label="ค้นหาหุ้น" placeholder="ค้นหาหุ้น"></label>
+              <label class="select-wrap"><select id="sort-assets" aria-label="เรียงตาม"><option value="value">มูลค่าสูงสุด</option><option value="gain">ผลตอบแทนสูงสุด</option><option value="loss">ผลตอบแทนต่ำสุด</option><option value="ticker">ชื่อย่อหุ้น A–Z</option></select></label>
+            </div>
+          </div>
+          <table class="assets-table">
+            <thead><tr><th scope="col">สินทรัพย์</th><th scope="col">มูลค่า</th><th scope="col" class="weight-cell">สัดส่วน</th><th scope="col">กำไร / ขาดทุน</th><th scope="col" class="row-action"><span class="visually-hidden">รายละเอียด</span></th></tr></thead>
+            <tbody id="asset-rows"></tbody>
+          </table>
+          <div id="asset-empty" class="empty" hidden>ยังไม่มีสินทรัพย์ที่จะแสดง</div>
+        </section>
+      </div>
+      <section id="trades-view" class="card holdings trades" aria-labelledby="trades-title" hidden>
+        <div class="card-heading table-heading"><div><h2 id="trades-title">รายการซื้อที่บันทึก</h2><p id="trades-count"></p></div><button type="button" class="button secondary" data-action="export"><span class="icon" data-icon="download" aria-hidden="true"></span> สำรองข้อมูล</button></div>
+        <div id="trade-rows" class="trade-rows"></div>
+      </section>
+      <footer class="site-footer">บันทึกข้อมูลในเบราว์เซอร์นี้ <span aria-hidden="true">·</span> <button type="button" data-action="export">ดาวน์โหลดไฟล์สำรอง</button></footer>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
