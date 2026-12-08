@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const { storageKey, defaultState, signedToday, normalize, calculate, trade, tradeCost, prepareImport, positive, ticker, date } = Portfolia;
+const { storageKey, defaultState, signedToday, normalize, calculate, trade, tradeCost, prepareImport, positive, ticker, date, valuationForReturn } = Portfolia;
 const dialog = $("dialog");
 let state = defaultState();
 let savedRaw = null;
@@ -189,7 +189,8 @@ function openBuy(symbol = "", existing) {
 function openAsset(symbol) {
   const asset = calculate(state).assets.find((item) => item.symbol === symbol);
   if (!asset) return;
-  const source = asset.quote ? `ราคาประเมินที่กรอกไว้ · ${formatDate(asset.quote.date)}`
+  const source = asset.manual ? `ประเมินจาก % ที่กรอก · ${formatDate(asset.manual.date)}`
+    : asset.quote ? `ราคาประเมินที่กรอกไว้ · ${formatDate(asset.quote.date)}`
     : asset.fallbackTrade ? `ราคาไม้ซื้อล่าสุด · ${formatDate(asset.fallbackTrade.date)}`
     : "มูลค่าตั้งต้นจากยอดเปิดพอร์ต";
   const canRepriceBase = asset.base ? `<p class="help full">กรอกจำนวนหุ้นจากยอดเดิมเพื่อคำนวณมูลค่าหุ้นเดิมจากราคาที่ระบุ เว้นว่างเพื่อใช้มูลค่าตั้งต้นของหุ้นเดิมตามอัตราแลกเปลี่ยนของพอร์ต</p>
@@ -201,11 +202,27 @@ function openAsset(symbol) {
       <div>ไม้ซื้อที่บันทึก<strong>${asset.trades.length} รายการ</strong></div>
       <div>จำนวนหุ้นจากไม้ซื้อ<strong>${state.hidden ? "••••" : shares.format(asset.quantity)} หุ้น</strong></div>
     </div>
+    <p><button type="button" class="text-button" data-action="return" data-symbol="${asset.symbol}" ${asset.costTHB > 0 ? "" : "disabled"}>ปรับ % กำไร / ขาดทุน</button></p>
     <form class="form-grid" data-form="asset" data-symbol="${asset.symbol}">
       ${field("ราคาประเมิน USD / หุ้น", "priceUSD", asset.quote?.priceUSD ?? asset.fallbackTrade?.priceUSD, 'type="number" min="0" step="any" inputmode="decimal"')}
       ${field("วันที่ราคา", "date", asset.quote?.date ?? signedToday(), 'required type="date"')}
       ${canRepriceBase}
       ${submitButtons("บันทึก", `<button type="button" class="button secondary" data-action="buy" data-symbol="${asset.symbol}">เพิ่มไม้ ${asset.symbol}</button>`)}
+    </form>`);
+}
+
+function openReturn(symbol) {
+  const asset = calculate(state).assets.find((item) => item.symbol === symbol);
+  if (!asset || asset.rate == null) return;
+  showDialog(`ปรับ % กำไร / ขาดทุน · ${asset.symbol}`,
+    "กรอกผลตอบแทนเป็นบาทเทียบกับต้นทุนรวมของหุ้นนี้ เช่น +10% หรือ -5% ระบบจะปรับมูลค่าพอร์ตให้สอดคล้องกัน", `
+    <form class="form-grid" data-form="return" data-symbol="${asset.symbol}">
+      ${field("กำไร / ขาดทุน (%)", "percent", asset.rate.toFixed(2), 'required type="number" min="-100" max="1000000" step="0.01" inputmode="decimal"')}
+      <div class="dialog-actions" aria-label="ปรับผลตอบแทนทีละหนึ่งจุดเปอร์เซ็นต์">
+        <button type="button" class="button secondary" data-action="decrease-return" aria-label="ลด 1 จุดเปอร์เซ็นต์">−1%</button>
+        <button type="button" class="button secondary" data-action="increase-return" aria-label="เพิ่ม 1 จุดเปอร์เซ็นต์">+1%</button>
+      </div>
+      ${submitButtons("บันทึก %", asset.manual ? `<button type="submit" class="text-button" data-reset-return formnovalidate>ใช้ราคาประเมินเดิม</button>` : "")}
     </form>`);
 }
 
@@ -286,6 +303,12 @@ document.addEventListener("click", (event) => {
   if (action === "close") dialog.close();
   if (action === "buy") openBuy(symbol);
   if (action === "asset") openAsset(symbol);
+  if (action === "return") openReturn(symbol);
+  if (action === "decrease-return" || action === "increase-return") {
+    const field = button.form.elements.namedItem("percent");
+    const change = action === "increase-return" ? 1 : -1;
+    field.value = Math.min(1e6, Math.max(-100, (Number(field.value) || 0) + change)).toFixed(2);
+  }
   if (action === "settings") openSettings();
   if (action === "import") openImport();
   if (action === "confirm-delete") removeTrade(id);
@@ -314,9 +337,13 @@ dialog.addEventListener("submit", (event) => {
     if (action === "buy") {
       const item = trade({ ...values, id: form.dataset.id || `trade:${crypto.randomUUID()}`, feeTHB: values.feeTHB || 0 });
       const index = next.trades.findIndex((entry) => entry.id === item.id);
-      if (index >= 0) next.trades[index] = item;
+      if (index >= 0) {
+        delete next.manualValues?.[next.trades[index].symbol];
+        next.trades[index] = item;
+      }
       else if (!form.dataset.id) next.trades.push(item);
       else throw new Error("ไม่พบรายการนี้");
+      delete next.manualValues?.[item.symbol];
       message = `บันทึกไม้ซื้อ ${item.symbol} แล้ว`;
     } else if (action === "settings") {
       next.name = values.name.trim();
@@ -332,9 +359,23 @@ dialog.addEventListener("submit", (event) => {
       } else {
         delete next.quotes[symbol];
       }
+      delete next.manualValues?.[symbol];
       message = `บันทึกข้อมูล ${symbol} แล้ว`;
+    } else if (action === "return") {
+      const symbol = ticker(form.dataset.symbol);
+      const asset = calculate(state).assets.find((item) => item.symbol === symbol);
+      if (!asset) throw new Error("ไม่พบหุ้นนี้ในพอร์ต");
+      next.manualValues ??= {};
+      if (event.submitter?.hasAttribute("data-reset-return")) {
+        delete next.manualValues[symbol];
+      } else {
+        next.manualValues[symbol] = valuationForReturn(asset.costTHB, state.fx, values.percent);
+      }
+      message = `อัปเดตผลตอบแทน ${symbol} แล้ว`;
     } else if (action === "delete") {
+      const removed = next.trades.find((item) => item.id === form.dataset.id);
       next.trades = next.trades.filter((item) => item.id !== form.dataset.id);
+      if (removed) delete next.manualValues?.[removed.symbol];
       message = "ลบรายการซื้อแล้ว";
     } else if (action === "import") {
       if (!form.importData?.result.count) return;

@@ -20,6 +20,7 @@ const Portfolia = (() => {
     },
     trades: [],
     quotes: {},
+    manualValues: {},
     hidden: false
   });
   const signedToday = () => new Intl.DateTimeFormat("en-CA", {
@@ -34,6 +35,15 @@ const Portfolia = (() => {
       throw new Error(`${label} ต้องเป็นตัวเลข${allowZero ? "ตั้งแต่ 0" : "มากกว่า 0"} และไม่เกิน ${max.toLocaleString("en-US")}`);
     }
     return value;
+  }
+
+  function valuationForReturn(costTHB, fx, input) {
+    const percent = String(input).trim() ? Number(input) : NaN;
+    if (!Number.isFinite(percent) || percent < -100 || percent > 1e6) {
+      throw new Error("กรอกผลตอบแทนระหว่าง -100% ถึง +1,000,000%");
+    }
+    if (costTHB <= 0) throw new Error("หุ้นนี้ต้องมีต้นทุนก่อนปรับผลตอบแทน");
+    return { valueUSD: costTHB * (1 + percent / 100) / fx, date: signedToday() };
   }
 
   function ticker(input) {
@@ -109,6 +119,11 @@ const Portfolia = (() => {
       ticker(symbol),
       { priceUSD: positive(price.priceUSD, "ราคาประเมิน USD", false, 1e7), date: date(price.date) }
     ]));
+    const held = new Set([...assets, ...trades].map((entry) => entry.symbol));
+    const manualValues = Object.fromEntries(Object.entries(input.manualValues ?? {}).map(([symbol, value]) => [
+      ticker(symbol),
+      { valueUSD: positive(value.valueUSD, "มูลค่าหุ้น USD", true, Number.MAX_VALUE), date: date(value.date) }
+    ]).filter(([symbol]) => held.has(symbol)));
     const source = ["dime", "csv", "empty"].includes(original.source) ? original.source : "csv";
     return {
       version: 1,
@@ -123,7 +138,7 @@ const Portfolia = (() => {
         roundingCost: Number.isFinite(original.roundingCost) ? original.roundingCost : 0,
         assets
       },
-      trades, quotes, hidden: input.hidden === true
+      trades, quotes, manualValues, hidden: input.hidden === true
     };
   }
 
@@ -141,19 +156,20 @@ const Portfolia = (() => {
       const trades = tradesByTicker.get(symbol) ?? [];
       const latestTrade = trades.reduce((latest, item) => !latest || item.date >= latest.date ? item : latest, null);
       const quote = state.quotes[symbol];
+      const manual = state.manualValues?.[symbol];
       const price = quote?.priceUSD ?? latestTrade?.priceUSD;
       const quantity = trades.reduce((sum, item) => sum + item.quantity, 0);
       const updateBase = base?.quantity != null && quote != null;
-      if (updateBase) baselineRepriced = true;
+      if (updateBase || manual) baselineRepriced = true;
       const baseUSD = updateBase ? base.quantity * quote.priceUSD : base?.valueUSD ?? 0;
       const baseTHB = updateBase ? baseUSD * state.fx : (base?.valueTHB ?? 0) * state.fx / state.baseline.fx;
-      const valueTHB = money(baseTHB + quantity * (price ?? 0) * state.fx);
-      const valueUSD = money(baseUSD + quantity * (price ?? 0));
+      const valueTHB = money(manual ? manual.valueUSD * state.fx : baseTHB + quantity * (price ?? 0) * state.fx);
+      const valueUSD = money(manual?.valueUSD ?? (baseUSD + quantity * (price ?? 0)));
       const costTHB = money((base?.costTHB ?? 0) + trades.reduce((sum, item) => sum + tradeCost(item), 0));
       const profit = money(valueTHB - costTHB);
       const [name, mark, markColor, markBackground] = company(symbol);
       return {
-        symbol, name, mark, markColor, markBackground, base, quantity, quote, trades,
+        symbol, name, mark, markColor, markBackground, base, quantity, quote, manual, trades,
         fallbackTrade: quote ? null : latestTrade, valueTHB, valueUSD, costTHB, profit,
         rate: costTHB > 0 ? profit / costTHB * 100 : null
       };
@@ -243,6 +259,7 @@ const Portfolia = (() => {
       }
       next.baseline = { date: signedToday(), time: "", fx: state.fx, source: "csv", daily: null, roundingValue: 0, roundingCost: 0, assets };
       next.quotes = {};
+      next.manualValues = {};
       return { state: next, title: "แทนที่ยอดเปิดพอร์ต", message: `ยอดเปิดพอร์ตใหม่ ${assets.length} สินทรัพย์\nไฟล์นี้จะแทนที่ยอดเปิดพอร์ตและราคาประเมินที่กรอกไว้`, count: assets.length };
     }
     if (!["symbol", "date", "quantity", "priceusd", "fx"].every((column) => head.includes(column))) {
@@ -272,6 +289,7 @@ const Portfolia = (() => {
         }
         ids.add(item.id);
         next.trades.push(item);
+        delete next.manualValues?.[item.symbol];
       } catch (error) {
         throw new Error(`แถวข้อมูลที่ ${index + 1} · ${error.message}`);
       }
@@ -281,6 +299,6 @@ const Portfolia = (() => {
     return { state: next, title: "ยืนยันนำเข้ารายการซื้อ", message: `จะเพิ่ม ${count} รายการ · ข้ามรายการซ้ำ ${skipped} รายการ`, count };
   }
 
-  return { storageKey, defaultState, signedToday, normalize, calculate, trade, tradeCost, prepareImport, positive, ticker, date };
+  return { storageKey, defaultState, signedToday, normalize, calculate, trade, tradeCost, prepareImport, positive, ticker, date, valuationForReturn };
 })();
 if (typeof module !== "undefined") module.exports = Portfolia;
